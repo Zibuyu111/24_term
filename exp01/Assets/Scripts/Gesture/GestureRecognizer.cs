@@ -8,11 +8,11 @@ namespace Exp01.Gesture
     [Serializable]
     public class GestureThresholds
     {
-        [Header("拳 / 掌判定（指尖到腕距离 ÷ 掌长。真手：拳≈0.9-1.2，张开≈2.0+）")]
-        [Tooltip("低于该值判定为握拳（进入）")]
-        public float fistEnter = 1.25f;
+        [Header("拳 / 掌判定（指尖到腕距离 ÷ 掌长。真手：拳≈0.9-1.5，张开≈2.0+）")]
+        [Tooltip("低于该值判定为握拳（进入）。拳对摄像头时指关节被遮挡，模型估值偏高，1.25 常够不到")]
+        public float fistEnter = 1.45f;
         [Tooltip("高于该值才解除握拳（滞回，防半握抖动）")]
-        public float fistExit = 1.45f;
+        public float fistExit = 1.7f;
         [Tooltip("高于该值判定为张开手掌")]
         public float palmOpenEnter = 1.75f;
         [Tooltip("低于该值才解除张开手掌")]
@@ -20,11 +20,11 @@ namespace Exp01.Gesture
 
         [Header("双手距离（双掌心距离 ÷ 掌长）")]
         [Tooltip("低于该值进入聚拢")]
-        public float gatherEnter = 1.6f;
+        public float gatherEnter = 1.8f;
         [Tooltip("高于该值才退出聚拢")]
         public float gatherExit = 2.6f;
-        [Tooltip("分开速度超过该值（掌长/秒）才触发爆散，慢慢分开不爆")]
-        public float burstSeparationSpeed = 1.6f;
+        [Tooltip("分开速度超过该值（掌长/秒）才触发爆散。推理延迟会摊薄速度峰值，1.6 实测偏严")]
+        public float burstSeparationSpeed = 1.2f;
 
         [Header("去抖：进入状态需持续该时长")]
         public float holdTime = 0.15f;
@@ -57,8 +57,9 @@ namespace Exp01.Gesture
         private float _condenseHold, _gatherHold;
         private bool _condenseRaw, _gatherRaw;
 
-        private float _prevRatio = float.PositiveInfinity;
+        private float _prevValidRatio = float.PositiveInfinity; // 最近一次双手都在时的距离比（丢帧期间保持）
         private float _ratioSpeed;
+        private float _lastBurstTime = -10f;
         private Vector3 _center;
 
         private void Update()
@@ -86,10 +87,14 @@ namespace Exp01.Gesture
             var newCondensing = Commit(fistSignal, ref _condenseHold, _condensing);
 
             // —— 双手距离与分离速度 ——
+            // 速度基于最近一帧「有效」距离比：快速分开时常丢跟踪 1-2 帧，
+            // 若直接用上一帧（此时为无穷大）会把速度抹成负数，爆散就永远差一点。
             float ratio = both ? DistanceRatio(L, R) : float.PositiveInfinity;
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
-            _ratioSpeed = (ratio - _prevRatio) / dt;
-            _prevRatio = ratio;
+            _ratioSpeed = both && !float.IsInfinity(_prevValidRatio)
+                ? (ratio - _prevValidRatio) / dt
+                : 0f;
+            if (both) _prevValidRatio = ratio;
 
             bool rawGather = both && ratio < (_gathering ? thresholds.gatherExit : thresholds.gatherEnter);
             var newGathering = Commit(rawGather, ref _gatherHold, _gathering);
@@ -108,19 +113,27 @@ namespace Exp01.Gesture
                 Emit(GestureEventType.CondenseEnd, palmsOpen ? 1f : 0.4f);
             }
 
+            var burstFired = false;
             if (newGathering && !_gathering && !newCondensing) Emit(GestureEventType.GatherStart);
             if (!newGathering && _gathering)
             {
                 Emit(GestureEventType.GatherEnd);
-                // 快速分开 → 爆散；强度随分离速度提升。
-                // 注意 both 条件：丢手时 ratio 会跳到无穷大，不能算「快速分开」。
+                // 聚拢中快速分开 → 爆散；强度随分离速度提升
                 if (both && _ratioSpeed > thresholds.burstSeparationSpeed)
                 {
-                    float strength = Mathf.Clamp01(
-                        0.45f + 0.55f * (_ratioSpeed - thresholds.burstSeparationSpeed)
-                              / thresholds.burstSeparationSpeed);
-                    Emit(GestureEventType.Burst, strength);
+                    _lastBurstTime = Time.time;
+                    burstFired = true;
+                    Emit(GestureEventType.Burst, BurstStrength());
                 }
+            }
+
+            // 快速分开兜底：不要求先进入聚拢状态（从中间距离甩开也能爆散），节流 0.35s 防连发
+            if (!burstFired && both && !newCondensing
+                && _ratioSpeed > thresholds.burstSeparationSpeed
+                && Time.time - _lastBurstTime > 0.35f)
+            {
+                _lastBurstTime = Time.time;
+                Emit(GestureEventType.Burst, BurstStrength());
             }
 
             _gathering = newGathering;
@@ -175,6 +188,11 @@ namespace Exp01.Gesture
         }
 
         private bool PalmOpen(WorldHand h) => h.tracked && h.fistRatio > thresholds.palmOpenExit;
+
+        /// <summary>爆散强度：超过阈值越多越猛，0.45 起步。</summary>
+        private float BurstStrength() => Mathf.Clamp01(
+            0.45f + 0.55f * (_ratioSpeed - thresholds.burstSeparationSpeed)
+                  / thresholds.burstSeparationSpeed);
 
         private static Vector3 UpdateCenter(WorldHand l, WorldHand r, Vector3 fallback)
         {

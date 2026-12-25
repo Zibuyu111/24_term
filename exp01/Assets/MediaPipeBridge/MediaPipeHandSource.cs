@@ -129,7 +129,10 @@ namespace Exp01.MediaPipe
 
                 if (!_pool.TryGetTextureFrame(out var frame)) continue;
 
-                frame.ReadTextureOnCPU(_cam, false, false); // 镜像交给 HandTrackingManager 统一处理
+                // flipY=true：ReadPixels 保留 WebCamTexture 内存方向（行0=画面底部），
+                // 而 MediaPipe ImageFrame 约定行0=顶部，不翻转会得到上下颠倒的图（y 反向）。
+                // 镜像交给 HandTrackingManager 统一处理。
+                frame.ReadTextureOnCPU(_cam, false, true);
                 var image = frame.BuildCPUImage();
                 frame.Release();
 

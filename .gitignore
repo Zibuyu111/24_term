@@ -8,6 +8,8 @@ exp01/[Ll]ogs/
 exp01/[Uu]serSettings/
 exp01/[Mm]emoryCaptures/
 exp01/Recordings/
+exp01/Packages/*.tgz
+deps/
 
 # Visual Studio / Rider / VS Code
 .vs/
