@@ -1,0 +1,38 @@
+# ===== Unity =====
+exp01/[Ll]ibrary/
+exp01/[Tt]emp/
+exp01/[Oo]bj/
+exp01/[Bb]uild/
+exp01/[Bb]uilds/
+exp01/[Ll]ogs/
+exp01/[Uu]serSettings/
+exp01/[Mm]emoryCaptures/
+exp01/Recordings/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.csproj
+*.sln
+*.user
+*.pidb
+*.booproj
+*.suo
+
+# Unity 生成的杂项
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-build.properties
+# 注意：exp01/ProjectSettings/ 全部保留提交（含 ProjectVersion.txt，锁定编辑器版本）
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ===== 非 Unity =====
+node_modules/
+__pycache__/
+*.pyc
+.venv/
